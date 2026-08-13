@@ -1,0 +1,75 @@
+---
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.os }} / ${{ matrix.compiler }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, compiler: gcc, cc: gcc, cxx: g++}
+          - {os: ubuntu-latest, compiler: clang, cc: clang, cxx: clang++}
+          - {os: macos-latest, compiler: clang, cc: clang, cxx: clang++}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Test
+        run: ./build/op_tests
+
+      - name: Smoke-test the CLI
+        run: |
+          ./build/opricer compare -S 100 -K 100 -v 0.2 -T 1 --paths 100000
+          ./build/opricer compare --put --american -S 90 -r 0.08
+          ./build/opricer iv -S 100 -K 100 -T 0.5 --price 6.89
+
+  sanitizers:
+    name: asan + ubsan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure with sanitizers
+        env:
+          CC: clang
+          CXX: clang++
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug -DOP_SANITIZE=ON
+
+      - name: Build
+        run: cmake --build build -j
+
+      # The PSOR loop and the tridiagonal solver both index raw buffers; a
+      # sanitizer run is worth more here than any amount of code review.
+      - name: Test under sanitizers
+        env:
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          ASAN_OPTIONS: detect_leaks=1
+        run: ./build/op_tests
+
+  warnings:
+    name: warnings as errors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with -Werror
+        env:
+          CXXFLAGS: -Werror
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
