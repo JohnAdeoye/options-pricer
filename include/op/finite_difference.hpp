@@ -189,8 +189,10 @@ namespace detail {
             for (int iter = 0; iter < cfg.psor_max_iter; ++iter) {
                 double residual = 0.0;
                 for (std::size_t k = 0; k < n_int; ++k) {
-                    const double left = (k == 0) ? bv_low : V[k];       // V[k-1+1]
-                    const double right = (k == n_int - 1) ? bv_high : V[k + 2];
+                    // Edge rows carry no neighbour term: rhs already holds their
+                    // Dirichlet contribution.
+                    const double left = (k == 0) ? 0.0 : V[k];          // V[k-1+1]
+                    const double right = (k == n_int - 1) ? 0.0 : V[k + 2];
                     const double gauss_seidel =
                         (rhs[k] - lower[k] * left - upper[k] * right) / diag[k];
                     double next = V[k + 1] + cfg.psor_omega * (gauss_seidel - V[k + 1]);

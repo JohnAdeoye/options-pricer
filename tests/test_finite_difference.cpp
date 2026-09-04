@@ -201,3 +201,31 @@ TEST("finite difference: rejects degenerate inputs") {
     }
     testing::check(threw, "zero volatility must be rejected, not silently divided by");
 }
+
+// A q=0 call is never exercised early, so PSOR solves the same system as the
+// linear path and must return the same price. Narrow grids are included: a
+// boundary applied twice only reaches the spot when the edge is close.
+TEST("finite difference: American solve agrees with European when exercise never binds") {
+    for (double num_std : {2.5, 3.0, 4.0, 6.0}) {
+        Option o = base();
+        o.q = 0.0;
+        o.type = OptionType::Call;
+
+        fd::Config cfg;
+        cfg.space_steps = 400;
+        cfg.time_steps = 200;
+        cfg.num_std = num_std;
+
+        o.exercise = Exercise::European;
+        const double european = fd::solve(o, cfg).greeks.price;
+        o.exercise = Exercise::American;
+        const double american = fd::solve(o, cfg).greeks.price;
+
+        // Only PSOR's own convergence tolerance should separate them.
+        testing::check(std::abs(american - european) < 1e-6,
+                       "American/European disagree by " +
+                           std::to_string(std::abs(american - european)) +
+                           " at num_std=" + std::to_string(num_std) +
+                           " (boundary applied twice?)");
+    }
+}
